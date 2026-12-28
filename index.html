@@ -261,7 +261,47 @@ const bytes=encoded=>{const x=atob(encoded),r=new Uint8Array(x.length);for(let i
 const local=location.protocol==="file:"||!!data;
 const version="3.2.1b";
 
-if(!local&&"serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js",{scope:"./",updateViaCache:"none"}).catch(()=>{});
+const checksums=["gpeeOUukoMKhAVAr8pvDmdYzI2VHBEQ65JQbcjU6Tyg=","/K5pJ88V8T+0y8fMb2FZzeeW3vIdn8YCdNysr6Zcctc=","YNno/PXp4worRN3huxXfNdkdnDKwQnn459zqSGbr6Z0=","Cq58nv8l+bgF53AQmw9bjd1O5e4JFuRt6LSqVhT3s8w=","zgOEoXkst6Ak7JCzG2xOZSYs10AYBgVq2Az+fSZVrQM=","noQnmwAaS75ZwjIVU6HGvq5fZDIDm1CkVhZyNKiAslY=","FkuV3eAeTeVyYyI6x2iBpes6IO6EMk6XFMAtP8SFUFc=","4fg+TEJMJhoIIXhUG06aQm5CsgRY4WCeN2aSodx0DqI=","1JVXl5bkESews0GXFnroM/MSx8ZgPk4yK3B0J/GsFN4=","zb36YxSjaoJk9OopinxiWIf51j8749fOdDLoR5oW/Vg=","HQji7vjuReWCl4/XJdl6ZxvUqaRBRVkHxAVSjTQZfqY=","Kv0LtT0qZUSB0007Ib1lu8PLpjYOzKSEhA613rbPUKk=","thBr+86iOeYurpJXWjj4X2m2vnRYmUqz+NH0MfjLQj0=","3KBgvS9Humr9MgeRJjXiKNIEesoLaqLTcJMYRgcvULw=","fwbvW4zB0AY/aAOIKNJsVegPMmeuCD9w+6bEehYsgdg=","GFGGWA/TS+ZrqIE+LBdHPr1Zr/EjkTf3gHLebuAOChI=","zWuo4NS0A8b3LFsGGSbyeutvLhqqF8+INRlNgD8DnYc=","gqtx8sTD6kuIdJJytMshviKMlYQYc6DZkO2WJOg0aDA=","mmWMXiQMhwHzLvAldG4D45eOkeKuWR8022zWY0U6r9E=","HAMjV8bD+iTe42/T/e4FyI3bCdE4p83AnSa4rLTPCKg=","+MqmUBIE9b0nn8Yd9v48LjZDsWpub56Du+4WViYgIto=","tgVFdgBE5C7qRzqOda7/D2LO5+SreTQlPwblnGlTNdA=","Uv62Dy2PyqfFbz9gxWyHHkReSUi2SBIRi/NEjB+WPkc="];
+const scope=new URL("./",location.href);
+const prefix="ember-night-visitor-",bucket=prefix+version;
+const workReady=(async()=>{
+ if(local||!("serviceWorker" in navigator))return false;
+ try{
+  await navigator.serviceWorker.register("./sw.js",{scope:"./",updateViaCache:"none"});
+  await navigator.serviceWorker.ready;return true;
+ }catch{return false}
+})();
+const localCache=(async()=>{
+ try{return local?null:await caches.open(bucket)}catch{return null}
+})();
+function pristineHTML(){
+ const page=document.documentElement.cloneNode(true);
+ const field=page.querySelector("#key"),submit=page.querySelector("#verify");
+ field.removeAttribute("value");field.removeAttribute("disabled");field.removeAttribute("aria-invalid");
+ submit.removeAttribute("disabled");submit.textContent="进入游戏";
+ page.querySelector("#error").textContent="";
+ page.querySelector("#download").textContent="下载电脑离线版";
+ return "<!doctype html>"+page.outerHTML;
+}
+const sourcePage=local?"":pristineHTML();
+async function finishOffline(){
+ if(local)return;
+ const store=await localCache;
+ if(!store||!(await workReady))return;
+ const known=new Set((await store.keys()).map(r=>r.url));
+ for(let i=0;i<pieces;i++)if(!known.has(new URL("./road-"+version+"-"+i+".bin",scope).href))return;
+ await store.put(scope.href,new Response(sourcePage,{headers:{"content-type":"text/html;charset=utf-8","referrer-policy":"no-referrer"}}));
+ // Do not remove the last complete release before its replacement is ready.
+ const all=(await caches.keys()).filter(k=>k.startsWith(prefix)&&k!==bucket);
+ for(const name of all.slice(0,-1))await caches.delete(name);
+}
+async function correctPart(item,expected,i){
+ if(!item||item.length!==expected)return false;
+ if(!window.crypto?.subtle)return true;
+ const hash=new Uint8Array(await crypto.subtle.digest("SHA-256",item));
+ return btoa(String.fromCharCode(...hash))===checksums[i];
+}
+
 function setMessage(s){notice.textContent=s}
 input.oninput=()=>{
  setMessage("");input.removeAttribute("aria-invalid");
@@ -280,13 +320,26 @@ async function collectParts(label){
  const piece=async(i)=>{
    const filename="./road-"+version+"-"+i+".bin";
    const expected=Math.min(262144,total-i*262144);
+   const store=await localCache;
+   const url=new URL(filename,scope).href;
+   if(store){
+     try{
+       const saved=await store.match(url);
+       if(saved){
+         const prior=new Uint8Array(await saved.arrayBuffer());
+         if(await correctPart(prior,expected,i))return prior;
+         await store.delete(url);
+       }
+     }catch{}
+   }
    for(let k=0;k<3;k++){
      const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),28000);
      try{
        const response=await fetch(filename,{signal:abort.signal,credentials:"omit",referrerPolicy:"no-referrer",cache:k?"reload":"default"});
        if(!response.ok)throw Error("network");
        const item=new Uint8Array(await response.arrayBuffer());
-       if(item.length!==expected)throw Error("short");
+       if(!await correctPart(item,expected,i))throw Error("short");
+       if(store)await store.put(url,new Response(item,{headers:{"content-type":"application/octet-stream"}})).catch(()=>{});
        return item;
      }catch(err){if(k>=2)throw err;await new Promise(resolve=>setTimeout(resolve,650*(k+1)))}
      finally{clearTimeout(timer)}
@@ -302,6 +355,7 @@ async function collectParts(label){
  }
  await Promise.all([worker(),worker(),worker(),worker()]);
  assembled=new Uint8Array(await new Blob(parts).arrayBuffer());
+ await Promise.race([finishOffline().catch(()=>{}),new Promise(resolve=>setTimeout(resolve,1000))]);
  return assembled;
 }
 async function loadGame(){return collectParts(button)}
@@ -315,6 +369,8 @@ if(download)download.onclick=async e=>{
   page.querySelector("#key").removeAttribute("value");
   page.querySelector("#key").removeAttribute("disabled");
   page.querySelector("#verify").removeAttribute("disabled");
+  page.querySelector("#verify").textContent="进入游戏";
+  page.querySelector("#key").removeAttribute("aria-invalid");
   page.querySelector("#error").textContent="";
   page.querySelector("small").textContent="离线版 · 进度保存在本机浏览器";
   page.querySelector("title").textContent="烬夜行 · 离线版";
@@ -357,6 +413,7 @@ by("pass").onsubmit=async event=>{
   if(phase===0)setMessage("请在新版 Chrome、Edge 或 Safari 中打开游戏");
   if(phase===1){setMessage("邀请码不正确，请核对后再试");input.setAttribute("aria-invalid","true");input.focus();input.select()}
   if(phase===2)setMessage("网络未连通，可重新载入或向好友索取离线包");
+  if(phase===3)assembled=null;
   if(phase===3)setMessage(local?"游戏文件不完整，请重新解压":"游戏文件更新中，请刷新页面后重试");
  }
 };
