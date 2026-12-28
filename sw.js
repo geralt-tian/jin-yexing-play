@@ -1,5 +1,5 @@
 "use strict";
-const release="3.2.1b";
+const release="4.0.0";
 const prefix="ember-night-visitor-",bucket=prefix+release;
 const root=new URL("./",self.registration.scope),partPrefix=new URL("road-",root).pathname;
 self.addEventListener("install",e=>e.waitUntil(self.skipWaiting()));
