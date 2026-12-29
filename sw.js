@@ -1,5 +1,5 @@
 "use strict";
-const release = "6.4.0",
+const release = "6.4.1",
   prefix = "ember-night-visitor-",
   bucket = prefix + release;
 const root = new URL("./", self.registration.scope);
