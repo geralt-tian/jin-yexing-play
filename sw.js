@@ -1,5 +1,5 @@
 "use strict";
-const release = "6.4.2",
+const release = "6.5.0",
   prefix = "ember-night-visitor-",
   bucket = prefix + release;
 const media = "ember-night-media-v1",
